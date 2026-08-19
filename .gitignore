@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# generated database, trained model artifacts, and cache
+*.duckdb
+*.duckdb.wal
+.nflreadpy_cache/
+models/
+
+.DS_Store
+.env
+.idea/
+.ipynb_checkpoints/

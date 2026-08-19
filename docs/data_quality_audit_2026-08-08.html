@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Data Quality Audit Report</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 960px; margin: 0 auto; padding: 32px 24px; color: #1a1a1a; }
+  h1 { font-size: 1.6rem; font-weight: 700; margin-bottom: 4px; }
+  h2 { font-size: 1.1rem; font-weight: 600; margin-top: 32px; margin-bottom: 8px; border-bottom: 2px solid #e5e5e5; padding-bottom: 4px; }
+  h3 { font-size: 0.95rem; font-weight: 600; margin-top: 20px; color: #444; }
+  .meta { font-size: 0.85rem; color: #666; margin-bottom: 24px; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 0.75rem; font-weight: 600; }
+  .pass  { background: #d1fae5; color: #065f46; }
+  .warn  { background: #fef3c7; color: #92400e; }
+  .fail  { background: #fee2e2; color: #991b1b; }
+  .skip  { background: #f3f4f6; color: #6b7280; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.85rem; margin-top: 8px; }
+  th { background: #f4f4f4; font-weight: 600; padding: 8px 10px; text-align: left; border: 1px solid #ddd; }
+  td { padding: 6px 10px; border: 1px solid #eee; vertical-align: top; }
+  tr:nth-child(even) { background: #fafafa; }
+  .score-box { display: flex; gap: 12px; flex-wrap: wrap; margin: 12px 0; }
+  .score-card { border: 1px solid #e5e5e5; border-radius: 8px; padding: 12px 16px; min-width: 130px; text-align: center; }
+  .score-card .label { font-size: 0.75rem; color: #666; margin-bottom: 4px; }
+  .score-card .value { font-size: 1.8rem; font-weight: 700; }
+  .overall { background: #f0f9ff; border-color: #bae6fd; }
+  code { background: #f4f4f4; padding: 1px 5px; border-radius: 4px; font-size: 0.85em; }
+</style>
+</head>
+<body>
+
+<h1>Data Quality Audit Report</h1>
+<div class="meta">
+  <strong>Dataset:</strong> <code>features.player_season_totals</code> + <code>features.player_history_3yr</code> &nbsp;|&nbsp;
+  <strong>Assessed by:</strong> Claude (data-quality-audit skill) &nbsp;|&nbsp;
+  <strong>Date:</strong> 2026-08-08 &nbsp;|&nbsp;
+  <strong>Rows assessed:</strong> 30,511 + 131,733
+</div>
+
+<p style="font-size:0.85rem;color:#555">
+  Both tables were built earlier in this session (three-year player-history feature layer for the season-long
+  projection model) and had only been checked with hand-written leakage/uniqueness tests
+  (<code>tests/test_player_history_3yr.py</code>) — this is their first independent, general-purpose audit.
+  Thresholds follow this project's own documented conventions (<code>src/validation/checks.py</code>,
+  README "Known data characteristics") rather than generic defaults, so already-understood, already-explained
+  gaps aren't re-flagged as new findings.
+</p>
+
+<!-- ===================== OVERALL SCORE ===================== -->
+<h2>Overall Quality Score</h2>
+<div class="score-box">
+  <div class="score-card overall">
+    <div class="label">Overall</div>
+    <div class="value" style="color:#1d4ed8">9.4</div>
+    <div class="label">/ 10</div>
+  </div>
+  <div class="score-card">
+    <div class="label">Completeness</div>
+    <div class="value">9.0</div>
+  </div>
+  <div class="score-card">
+    <div class="label">Accuracy</div>
+    <div class="value">10</div>
+  </div>
+  <div class="score-card">
+    <div class="label">Consistency</div>
+    <div class="value">8.0</div>
+  </div>
+  <div class="score-card">
+    <div class="label">Timeliness</div>
+    <div class="value">10</div>
+  </div>
+  <div class="score-card">
+    <div class="label">Uniqueness</div>
+    <div class="value">10</div>
+  </div>
+  <div class="score-card">
+    <div class="label">Validity</div>
+    <div class="value">10</div>
+  </div>
+</div>
+
+<p><strong>Verdict:</strong> <span class="badge pass">PASS — no defects found; one architectural note worth tracking</span></p>
+
+<!-- ===================== CHECK RESULTS ===================== -->
+<h2>Check Results</h2>
+
+<h3>1. Completeness — Null Audit (<code>player_season_totals</code>, generic 5%/20% thresholds)</h3>
+<table>
+  <tr><th>Column</th><th>Null %</th><th>Threshold</th><th>Status</th><th>Notes</th></tr>
+  <tr><td>completion_pct, yards_per_attempt</td><td>94.7%</td><td>20%</td><td><span class="badge fail">FAIL*</span></td><td>*Structural, not a defect — undefined for the ~70% of rows that are non-QB positions (0 pass attempts that season). Real QB-only null rate is 3.9% (47/1214).</td></tr>
+  <tr><td>yards_per_carry</td><td>82.4%</td><td>20%</td><td><span class="badge fail">FAIL*</span></td><td>*Same — undefined for players with 0 carries (most WR/DB/etc. rows).</td></tr>
+  <tr><td>catch_rate, yards_per_target, racr</td><td>73.8%</td><td>20%</td><td><span class="badge fail">FAIL*</span></td><td>*Same — undefined for players with 0 targets.</td></tr>
+  <tr><td>snap_pct</td><td>18.0%</td><td>5%</td><td><span class="badge warn">WARN*</span></td><td>*Matches the already-documented <code>min_season=2013</code> coverage floor for <code>snap_counts</code> (<code>src/ingestion/sources.py</code>) — 100% null for 2010-2012, ~0.1-0.4% null every season since. Verified by direct per-season breakdown, not assumed.</td></tr>
+  <tr><td>all 33 remaining columns (ppr_points, targets, carries, shares, etc.)</td><td>0%</td><td>5% / 20%</td><td><span class="badge pass">PASS</span></td><td></td></tr>
+</table>
+
+<h3>2. Uniqueness — Duplicate Detection</h3>
+<table>
+  <tr><th>Table</th><th>Key</th><th>Full-row dupes</th><th>Key dupes</th><th>Status</th></tr>
+  <tr><td>player_season_totals</td><td>(player_id, season)</td><td>0 (0.0%)</td><td>0</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>player_history_3yr</td><td>(reference_season, player_id)</td><td>0 (0.0%)</td><td>0</td><td><span class="badge pass">PASS</span></td></tr>
+</table>
+
+<h3>3. Consistency — Referential Integrity</h3>
+<table>
+  <tr><th>Relationship</th><th>Total child rows</th><th>Orphan rows</th><th>Status</th></tr>
+  <tr><td>player_season_totals.player_id &rarr; clean.players.player_id</td><td>30,511</td><td>0 (0.0%)</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>player_history_3yr.player_id &rarr; clean.players.player_id</td><td>131,733</td><td>0 (0.0%)</td><td><span class="badge pass">PASS</span></td></tr>
+</table>
+
+<h3>4. Accuracy / Validity — Value Range Validation</h3>
+<table>
+  <tr><th>Column</th><th>Rule</th><th>Violations</th><th>Status</th><th>Notes</th></tr>
+  <tr><td>games_played</td><td>1&ndash;20</td><td>28</td><td><span class="badge fail">FAIL*</span></td><td>*Rule miscalibration on my part, not a data error — max is genuinely 21 (17-game regular season + 4 rounds of playoffs in the modern era). Re-ran with max=21: 0 violations.</td></tr>
+  <tr><td>passing_yards_total</td><td>&ge; 0</td><td>8</td><td><span class="badge fail">FAIL*</span></td><td>*Investigated individually — all 8 are non-QB players (1-2 career trick-play pass attempts) with a small negative total from a loss on the play. Legitimate football outcome, not a data error.</td></tr>
+  <tr><td>target_share, carry_share, snap_pct (both tables, incl. weighted blends)</td><td>[0, 1] / [0, 1.01]</td><td>0</td><td><span class="badge pass">PASS</span></td><td></td></tr>
+  <tr><td>reference_season, season</td><td>2010&ndash;2026</td><td>0</td><td><span class="badge pass">PASS</span></td><td></td></tr>
+</table>
+<p style="font-size:0.85rem;color:#555">Independently cross-checked against <code>tests/test_player_history_3yr.py</code>'s from-scratch recomputation against <code>clean.player_game_stats</code> (7/7 tests pass) — a stronger accuracy guarantee than range validation alone.</p>
+
+<h3>5. Timeliness — Freshness</h3>
+<table>
+  <tr><th>Signal</th><th>Value</th><th>Expected</th><th>Status</th></tr>
+  <tr><td>MAX(season) in player_season_totals</td><td>2025</td><td>latest completed NFL season</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>MAX(reference_season) in player_history_3yr</td><td>2026</td><td>current live projection season</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>DB file mtime</td><td>2026-08-08 20:57 UTC</td><td>same session</td><td><span class="badge pass">PASS</span></td></tr>
+</table>
+<p style="font-size:0.85rem;color:#555">Neither table carries a build/updated_at timestamp column, so this was assessed via proxy (max season present, file mtime) rather than <code>freshness_check.py</code> directly — see Finding #3.</p>
+
+<!-- ===================== FINDINGS ===================== -->
+<h2>Findings &amp; Recommendations</h2>
+<table>
+  <tr><th>#</th><th>Severity</th><th>Dimension</th><th>Finding</th><th>Recommendation</th><th>Owner</th></tr>
+  <tr>
+    <td>1</td>
+    <td><span class="badge skip">LOW</span></td>
+    <td>Consistency</td>
+    <td>Both new tables inherit the pipeline's existing "unfiltered, all positions" convention — only 29.9% of <code>player_season_totals</code> rows (9,125/30,511) are QB/RB/WR/TE; the rest are OL/DL/DB/K/P/etc. Confirmed pre-existing, not introduced this session: <code>features.player_rolling_stats</code> (built long before) is 32.2% skill-position, same pattern. Not a correctness defect — every model-training query already filters explicitly (<code>WHERE position IN ('QB','RB','WR','TE')</code>), confirmed by this session's own work. But it does make ad-hoc analysis on these tables (like this audit) misleading without that tribal knowledge, and costs ~2.4x more storage/compute than necessary for a table whose only real consumer is skill positions.</td>
+    <td>Optional: document the "features.* tables are unfiltered by design, filter at the query" convention in the module docstring, or add a `position IN (...)` filter if these two specific tables are only ever meant to serve the skill-position model (would need to confirm no other consumer needs the full universe first).</td>
+    <td>Data Eng</td>
+  </tr>
+  <tr>
+    <td>2</td>
+    <td><span class="badge skip">LOW</span></td>
+    <td>Completeness</td>
+    <td>High raw null rates on efficiency-ratio columns (73-95%) are structurally correct but could mislead a future reader running a generic null-rate check without this context (as this audit's first pass demonstrated).</td>
+    <td>Add a one-line comment in <code>sql/features/player_season_totals.sql</code> noting these are position-conditional and expected to be null for most rows — the SQL file's header comment already explains the underlying "CASE WHEN denom > 0" logic, just not the resulting aggregate null-rate expectation.</td>
+    <td>Data Eng</td>
+  </tr>
+  <tr>
+    <td>3</td>
+    <td><span class="badge skip">LOW</span></td>
+    <td>Timeliness</td>
+    <td>No build/updated_at timestamp column on either table — freshness had to be assessed via proxy (max season, file mtime) rather than a direct, automatable check.</td>
+    <td>Optional, only worth it if these tables end up monitored by an automated freshness job later — not needed for the current manual-pipeline-run workflow this project uses everywhere else.</td>
+    <td>Data Eng</td>
+  </tr>
+</table>
+
+<p style="font-size:0.75rem;color:#aaa;margin-top:32px">
+  Generated by the data-quality-audit skill against a live DuckDB pipeline (tables exported to CSV for script
+  compatibility; source of truth remains the DuckDB file — no CSVs were added to the production path).
+</p>
+</body>
+</html>

@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Data Quality Audit Report — fantasy_football.duckdb</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 960px; margin: 0 auto; padding: 32px 24px; color: #1a1a1a; }
+  h1 { font-size: 1.6rem; font-weight: 700; margin-bottom: 4px; }
+  h2 { font-size: 1.1rem; font-weight: 600; margin-top: 32px; margin-bottom: 8px; border-bottom: 2px solid #e5e5e5; padding-bottom: 4px; }
+  h3 { font-size: 0.95rem; font-weight: 600; margin-top: 20px; color: #444; }
+  .meta { font-size: 0.85rem; color: #666; margin-bottom: 24px; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 0.75rem; font-weight: 600; }
+  .pass  { background: #d1fae5; color: #065f46; }
+  .warn  { background: #fef3c7; color: #92400e; }
+  .fail  { background: #fee2e2; color: #991b1b; }
+  .skip  { background: #f3f4f6; color: #6b7280; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.85rem; margin-top: 8px; }
+  th { background: #f4f4f4; font-weight: 600; padding: 8px 10px; text-align: left; border: 1px solid #ddd; }
+  td { padding: 6px 10px; border: 1px solid #eee; vertical-align: top; }
+  tr:nth-child(even) { background: #fafafa; }
+  .score-box { display: flex; gap: 12px; flex-wrap: wrap; margin: 12px 0; }
+  .score-card { border: 1px solid #e5e5e5; border-radius: 8px; padding: 12px 16px; min-width: 130px; text-align: center; }
+  .score-card .label { font-size: 0.75rem; color: #666; margin-bottom: 4px; }
+  .score-card .value { font-size: 1.8rem; font-weight: 700; }
+  .overall { background: #f0f9ff; border-color: #bae6fd; }
+  .note { background:#f8fafc; border-left:3px solid #cbd5e1; padding:8px 12px; font-size:0.82rem; margin:10px 0; }
+</style>
+</head>
+<body>
+
+<h1>Data Quality Audit Report</h1>
+<div class="meta">
+  <strong>Dataset:</strong> fantasy_football.duckdb (18 assets across clean / features / model / projections) &nbsp;|&nbsp;
+  <strong>Assessed by:</strong> Claude (data-quality-audit skill) &nbsp;|&nbsp;
+  <strong>Date:</strong> 2026-08-18 &nbsp;|&nbsp;
+  <strong>Rows assessed:</strong> 1,860,000+ across all audited tables
+</div>
+
+<div class="note">
+  <strong>Scope &amp; context.</strong> Re-audit following substantial pipeline change since the
+  2026-08-08 audit: PFF premium stats ingested (4 new tables), 9 stat-specific models added,
+  and the production model reduced from 1,060 to 75 features earlier today. Full-table checks
+  (no sampling) except <code>model.training_dataset</code>, which was scoped to its actual
+  modelling population (QB/RB/WR/TE, 92,338 rows).
+</div>
+
+<!-- ===================== OVERALL SCORE ===================== -->
+<h2>Overall Quality Score</h2>
+<div class="score-box">
+  <div class="score-card overall">
+    <div class="label">Overall</div>
+    <div class="value" style="color:#1d4ed8">8.1</div>
+    <div class="label">/ 10</div>
+  </div>
+  <div class="score-card">
+    <div class="label">Completeness</div>
+    <div class="value">8.0</div>
+  </div>
+  <div class="score-card">
+    <div class="label">Accuracy</div>
+    <div class="value">9.0</div>
+  </div>
+  <div class="score-card">
+    <div class="label">Consistency</div>
+    <div class="value">6.0</div>
+  </div>
+  <div class="score-card">
+    <div class="label">Timeliness</div>
+    <div class="value">9.0</div>
+  </div>
+  <div class="score-card">
+    <div class="label">Uniqueness</div>
+    <div class="value">8.0</div>
+  </div>
+  <div class="score-card">
+    <div class="label">Validity</div>
+    <div class="value">9.0</div>
+  </div>
+</div>
+
+<p><strong>Verdict:</strong> <span class="badge pass">PASS — approved for production use</span>
+&nbsp;<span style="font-size:0.82rem;color:#666">No CRITICAL findings. One HIGH finding is a known
+encoding inconsistency with a demonstrated silent-failure mode; it is contained and documented.</span></p>
+
+<div class="note" style="border-left-color:#065f46;background:#ecfdf5">
+  <strong>Remediation update — 2026-08-18, same day.</strong> Findings <strong>1, 3 and 4 are now
+  FIXED</strong>, the pipeline was rebuilt and re-verified, and the post-fix overall score is
+  <strong>9.15 / 10</strong> (Completeness 10.0, Consistency 9.5, Uniqueness 10.0). Headline results:
+  every team column is now canonical and <strong>0 players are dropped by the roster↔schedule join in
+  any season 2011–2025</strong> (was 73–83 per fold for ≤2015); <strong>0 all-null columns</strong>
+  remain in <code>model.training_dataset</code> (1,078 → 1,075 columns); and
+  <code>clean.player_team_week</code> now holds exactly one row per player-week (647,311 → 647,298).
+  Full detail, including one tracked residual, is in the companion rubric's Remediation section.
+  Findings 2, 5, 6 and 7 remain open as recorded below.
+</div>
+
+<!-- ===================== CHECK RESULTS ===================== -->
+<h2>Check Results</h2>
+
+<h3>1. Completeness — Null Audit (<code>null_counter.py</code>, 18 assets)</h3>
+<table>
+  <tr><th>Asset</th><th>Cols</th><th>FAIL (&ge;20%)</th><th>WARN (5–20%)</th><th>Status</th><th>Assessment</th></tr>
+  <tr><td>clean.player_game_stats</td><td>41</td><td>5</td><td>0</td><td><span class="badge warn">CONDITIONAL</span></td>
+      <td>All 5 are advanced metrics (<code>passing_epa</code> 96.3%, <code>passing_cpoe</code> 96.4%, <code>rushing_epa</code> 87.6%, <code>racr</code> 75.8%, <code>receiving_epa</code> 75.6%). Structurally conditional — a WR has no passing EPA. Not a defect.</td></tr>
+  <tr><td>clean.fantasy_game_stats</td><td>11</td><td>0</td><td>0</td><td><span class="badge pass">PASS</span></td><td>Zero nulls anywhere.</td></tr>
+  <tr><td>clean.games</td><td>27</td><td>2</td><td>5</td><td><span class="badge pass">PASS</span></td>
+      <td><code>temp</code>/<code>wind</code> 36.1% null = indoor stadiums. Score columns 5.9% null = the 272 unplayed 2026 games. Both expected.</td></tr>
+  <tr><td>clean.players</td><td>21</td><td>6</td><td>1</td><td><span class="badge pass">PASS</span></td>
+      <td><code>draft_*</code> 51.2% null = undrafted free agents (correct). <code>pff_id</code> 55.1%, <code>espn_id</code> 33.1% = external-ID coverage gaps, expected.</td></tr>
+  <tr><td>clean.player_team_week</td><td>7</td><td>0</td><td>0</td><td><span class="badge pass">PASS</span></td><td>Max null rate 0.01%.</td></tr>
+  <tr><td>clean.pff_passing_pressure</td><td>162</td><td>25</td><td>33</td><td><span class="badge warn">WARN</span></td>
+      <td>1 column <strong>100% NULL</strong>: <code>no_pressure_pressure_to_sack_rate</code>. See Finding 3.</td></tr>
+  <tr><td>clean.pff_receiving_grades / rushing_grades / passing_grades</td><td>50 / 50 / 17</td><td>2 / 2 / 0</td><td>0 / 3 / 1</td><td><span class="badge pass">PASS</span></td><td>Sparse advanced metrics; no all-null columns.</td></tr>
+  <tr><td>features.player_season_totals</td><td>286</td><td>248</td><td>1</td><td><span class="badge warn">CONDITIONAL</span></td>
+      <td>Driven by position-scoped PFF blocks (QB pressure stats are null for every non-QB). 1 all-null column inherited from source.</td></tr>
+  <tr><td>features.player_history_3yr</td><td>875</td><td>870</td><td>0</td><td><span class="badge warn">CONDITIONAL</span></td>
+      <td>Structural: y1/y2/y3 require prior seasons, and PFF blocks are position-scoped. 3 all-null columns inherited.</td></tr>
+  <tr><td>model.training_dataset</td><td>1,078</td><td>891</td><td>15</td><td><span class="badge warn">CONDITIONAL</span></td>
+      <td>Same structural cause. 3 all-null columns. LightGBM routes NaN natively, so high null rates are tolerated by design — but see Finding 3.</td></tr>
+  <tr><td>projections.season_long / season_weekly / expected_games</td><td>21 / 29 / 6</td><td>0</td><td>0</td><td><span class="badge pass">PASS</span></td>
+      <td>Zero nulls in every column of every stakeholder-facing output.</td></tr>
+</table>
+
+<h3>2. Uniqueness — Duplicate Detection (<code>duplicate_finder.py</code>, 9 keyed assets)</h3>
+<table>
+  <tr><th>Asset</th><th>Key</th><th>Full-row dupes</th><th>Key dupes</th><th>Status</th></tr>
+  <tr><td>clean.player_game_stats</td><td>player_id, game_id</td><td>0</td><td>0</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>clean.fantasy_game_stats</td><td>player_id, game_id</td><td>0</td><td>0</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>clean.games</td><td>game_id</td><td>0</td><td>0</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>clean.players</td><td>player_id</td><td>0</td><td>0</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>clean.player_team_week</td><td>season, week, player_id</td><td>0</td><td><strong>26 rows / 13 entities</strong></td><td><span class="badge fail">FAIL</span></td></tr>
+  <tr><td>features.player_season_totals</td><td>player_id, season</td><td>0</td><td>0</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>features.player_history_3yr</td><td>player_id, reference_season</td><td>0</td><td>0</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>projections.season_long</td><td>player_id</td><td>0</td><td>0</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>projections.season_weekly</td><td>player_id, game_id</td><td>0</td><td>0</td><td><span class="badge pass">PASS</span></td></tr>
+</table>
+
+<h3>3. Consistency — Referential Integrity (<code>referential_integrity.py</code>, 16 relationships)</h3>
+<table>
+  <tr><th>Relationship</th><th>Orphan rows</th><th>Orphan %</th><th>Status</th></tr>
+  <tr><td>clean.player_team_week.player_id → clean.players.player_id</td><td><strong>11,876</strong></td><td><strong>1.83%</strong></td><td><span class="badge fail">FAIL</span></td></tr>
+  <tr><td>clean.player_game_stats.player_id → clean.players.player_id</td><td>0</td><td>0%</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>clean.player_game_stats.game_id → clean.games.game_id</td><td>0</td><td>0%</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>clean.fantasy_game_stats.player_id / game_id → players / games</td><td>0 / 0</td><td>0%</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>clean.snap_counts.game_id → clean.games.game_id</td><td>0</td><td>0%</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>clean.injuries.player_id → clean.players.player_id</td><td>0</td><td>0%</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>features.game_environment.game_id → clean.games.game_id</td><td>0</td><td>0%</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>features.player_season_totals.player_id → clean.players.player_id</td><td>0</td><td>0%</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>features.player_history_3yr.player_id → clean.players.player_id</td><td>0</td><td>0%</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>model.training_dataset.player_id / game_id → players / games</td><td>0 / 0</td><td>0%</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>projections.season_long.player_id → clean.players.player_id</td><td>0</td><td>0%</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>projections.season_weekly.player_id / game_id → players / games</td><td>0 / 0</td><td>0%</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>projections.expected_games.player_id → clean.players.player_id</td><td>0</td><td>0%</td><td><span class="badge pass">PASS</span></td></tr>
+</table>
+
+<h3>4. Accuracy / Validity — Value Range Validation (<code>value_range_validator.py</code>)</h3>
+<table>
+  <tr><th>Asset · Column</th><th>Rule</th><th>Violations</th><th>Status</th><th>Assessment</th></tr>
+  <tr><td>player_game_stats · 20 box-score columns</td><td>NFL-realistic min/max, season_type enum</td><td>0</td><td><span class="badge pass">PASS</span></td><td>seasons, weeks, yards, TDs, receptions, targets, carries, INTs, fumbles, 2PT, ST TDs all in range.</td></tr>
+  <tr><td>player_game_stats · air_yards_share</td><td>0 to 1</td><td>9,810 below 0; 5 above 1</td><td><span class="badge warn">EXPECTED</span></td><td>Exactly matches the 9,810 rows with negative <code>receiving_air_yards</code>. Passes caught behind the line of scrimmage carry negative air yards, so a negative share is a faithful derivation, not corruption. Documentation gap only.</td></tr>
+  <tr><td>player_game_stats · wopr</td><td>0 to 3</td><td>26 below 0 (min −0.34)</td><td><span class="badge warn">EXPECTED</span></td><td>Same root cause — WOPR is a linear function of air_yards_share.</td></tr>
+  <tr><td>clean.games · 12 columns</td><td>scores, lines, rest, game_type enum, roof enum</td><td>0</td><td><span class="badge pass">PASS</span></td><td>game_type ∈ {REG, WC, DIV, CON, SB} all valid.</td></tr>
+  <tr><td>clean.games · wind</td><td>0 to 60 mph</td><td>1</td><td><span class="badge warn">SUSPECT</span></td><td>71 mph, 2016 wk 13 NYG@PIT (Heinz Field). Implausible as sustained wind; likely a source error. Not used by the reduced model.</td></tr>
+  <tr><td>clean.players · draft_round / draft_pick</td><td>1–7 / 1–262</td><td>1,280 / 595</td><td><span class="badge pass">PASS</span></td><td>All are pre-1994 players, when the draft ran to 17 rounds. <strong>Zero players in the modelling population</strong> exceed round 7. Historically correct; the rule was wrong, not the data.</td></tr>
+  <tr><td>clean.players · weight</td><td>140–400 lb</td><td>2</td><td><span class="badge warn">MINOR</span></td><td>Gerry Raymond = 1 lb (corrupt). Desmond Watson = 449 lb (genuine — heaviest player in modern NFL history). Neither is in the modelling population.</td></tr>
+  <tr><td>projections.season_long · 18 columns</td><td>ranks ≥1, all projections ≥0, position enum</td><td>0</td><td><span class="badge pass">PASS</span></td><td>Every stakeholder-facing projection column in range.</td></tr>
+  <tr><td>projections.expected_games · 5 columns</td><td>probability 0–1, games 0–17, enums</td><td>0</td><td><span class="badge pass">PASS</span></td><td></td></tr>
+</table>
+
+<h3>4b. Accuracy — Cross-Field Consistency (custom checks beyond the standard scripts)</h3>
+<table>
+  <tr><th>Check</th><th>Rows</th><th>Violations</th><th>Status</th></tr>
+  <tr><td><code>calculated_ppr_points</code> recomputed from the raw box score using config/scoring.py weights (position-scoped fumble-recovery TDs)</td><td>286,843</td><td><strong>0</strong></td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td><code>floor_ppr ≤ median_ppr ≤ ceiling_ppr</code></td><td>1,263</td><td>0</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td><code>median_ppr = projected_total_ppr</code></td><td>1,263</td><td>0</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td><code>expected_ppr = projected_ppr × probability_playing</code></td><td>21,471</td><td>0</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td><code>projected_ppr_per_game × expected_games = projected_total_ppr</code></td><td>1,263</td><td>479 (max diff 0.148)</td><td><span class="badge pass">PASS</span></td>
+  </tr>
+  <tr><td>Our PPR vs nflverse's own <code>fantasy_points_ppr</code></td><td>286,843</td><td>435 (0.15%, max 12.0)</td><td><span class="badge warn">TRACKED</span></td></tr>
+</table>
+<p style="font-size:0.8rem;color:#555">The 479 per-game/total mismatches are rounding — <code>season_long</code> stores 2 dp, so the identity
+holds to ±0.15 by construction. The 435 nflverse differences stem from the documented decision to scope
+fumble-recovery TDs to skill positions, and are already surfaced in the <code>ppr_discrepancy</code> column.</p>
+
+<h3>5. Timeliness — Freshness</h3>
+<table>
+  <tr><th>Check</th><th>Observed</th><th>Expected</th><th>Status</th></tr>
+  <tr><td>Latest completed season loaded</td><td>2025 — 285/285 games played, through SB 2026-02-08</td><td>2025 complete</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>Upcoming season schedule loaded</td><td>2026 — 272 games, 0 played, opens 2026-09-09</td><td>Loaded, unplayed</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>Fact tables at latest completed season</td><td>player_game_stats, fantasy_game_stats, player_team_week, snap_counts, injuries, PFF ×4, training_dataset all max = 2025</td><td>2025</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>Forward-looking assets</td><td>depth_charts max = 2026; player_history_3yr reference_season max = 2026</td><td>2026</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>Unavailable-source handling</td><td>2026 player_stats / team_stats / rosters / snaps / injuries logged <code>not_yet_available</code> with explicit reasons</td><td>Graceful</td><td><span class="badge pass">PASS</span></td></tr>
+  <tr><td>Last ingest run</td><td>2026-08-08 (10 days before audit)</td><td>—</td><td><span class="badge warn">MONITOR</span></td></tr>
+</table>
+<div class="note">
+  The skill's default freshness SLA is expressed in hours, which does not fit a seasonal pipeline.
+  Freshness was therefore assessed against a domain-appropriate definition: is the most recent
+  <em>completed</em> season fully loaded, and is the upcoming season's schedule present? Both hold.
+  The generic script run (<code>--max-lag-hours 8760</code> against <code>game_date</code>) returns PASS
+  with negative lag, because the latest scheduled game is in the future — informative but not meaningful here.
+</div>
+
+<!-- ===================== FINDINGS ===================== -->
+<h2>Findings &amp; Recommendations</h2>
+<table>
+  <tr><th>#</th><th>Severity</th><th>Dimension</th><th>Finding</th><th>Recommendation</th><th>Owner</th></tr>
+  <tr>
+    <td>1</td>
+    <td><span class="badge fail">HIGH</span></td>
+    <td>Consistency</td>
+    <td><strong>Three team-abbreviation vocabularies coexist.</strong>
+        <code>clean.player_team_week</code> uses PFR-style codes (ARZ/BLT/CLV/HST/SL) for 2010–2015;
+        <code>clean.games</code> is era-correct (STL/SD/OAK); <code>clean.player_game_stats</code> is
+        franchise-normalized (LA/LAC/LV in all seasons). Demonstrated failure mode: the walk-forward
+        backtest joins rosters to schedules on these codes and <strong>silently drops 73–83 of ~490
+        players per fold for eval seasons ≤2015</strong> (exactly 0 from 2016 on).</td>
+    <td>Normalize franchise codes in the clean layer so all three agree, or add an explicit
+        <code>franchise_id</code> dimension. Until then, keep the guard
+        (<code>assert_universe_teams_resolve</code>) that converts the silent drop into a loud failure,
+        and restrict backtests to 2016+.</td>
+    <td>Data Eng</td>
+  </tr>
+  <tr>
+    <td>2</td>
+    <td><span class="badge warn">MEDIUM</span></td>
+    <td>Consistency</td>
+    <td><strong>1,478 orphan player_ids (11,876 rows, 1.83%) in <code>clean.player_team_week</code></strong>,
+        including one empty-string id. Concentrated in 2017–2019. All 1,478 are absent from
+        <code>raw.players</code> too, so this is an upstream nflverse coverage gap, not a cleaning bug
+        (<code>clean.players</code> = <code>raw.players</code> = 25,038 rows exactly).</td>
+    <td><strong>Materiality verified as nil:</strong> the 494 affected week-1 skill players across
+        2016–2025 recorded <em>zero</em> games and zero PPR — none would have entered any projection.
+        Recommend an explicit non-null/known-id constraint at ingest and a monitored orphan-rate metric
+        rather than remediation.</td>
+    <td>Data Eng</td>
+  </tr>
+  <tr>
+    <td>3</td>
+    <td><span class="badge warn">MEDIUM</span></td>
+    <td>Completeness</td>
+    <td><strong>A 100%-NULL column propagates through three layers.</strong>
+        <code>pff_pp_no_pressure_pressure_to_sack_rate</code> is entirely null in
+        <code>clean.pff_passing_pressure</code>, and reappears as
+        <code>..._y1/_y2/_y3</code> in <code>features.player_history_3yr</code> and
+        <code>model.training_dataset</code> — three columns carrying no information at all.</td>
+    <td>Drop at ingest, or fail the PFF ingest when an incoming column is wholly null. Independently
+        confirmed by the feature-selection audit run the same day, which flagged all three as
+        zero-variance. Already excluded from the reduced 75-feature production model.</td>
+    <td>Data Eng</td>
+  </tr>
+  <tr>
+    <td>4</td>
+    <td><span class="badge warn">MEDIUM</span></td>
+    <td>Uniqueness</td>
+    <td><strong><code>clean.player_team_week</code> violates its own stated grain.</strong>
+        26 rows / 13 entities duplicate on (season, week, player_id). The table's docstring describes it
+        as "the authoritative player+week→team resolver", deduplicated by status priority — but the
+        dedup partitions by team as well, so a player listed on two teams in one week survives twice.
+        Root cause: a single player (Quinnen Williams, DT, 2019) appearing on both NYJ and NYG in 13 weeks.</td>
+    <td>Either partition the dedup by (season, week, player_id) with a documented tie-break, or amend the
+        docstring to state the true grain. <strong>Zero impact today:</strong> 0 of the duplicates are in
+        week 1 and 0 are skill positions, so no backtest universe or projection is affected.</td>
+    <td>Data Eng</td>
+  </tr>
+  <tr>
+    <td>5</td>
+    <td><span class="badge skip">LOW</span></td>
+    <td>Validity</td>
+    <td><code>air_yards_share</code> (9,810 rows) and <code>wopr</code> (26 rows) take negative values,
+        and <code>air_yards_share</code> exceeds 1 in 5 rows. These are legitimate NFL semantics —
+        negative air yards on passes caught behind the line of scrimmage — but nothing in the schema or
+        docs says so, so every future validator will re-flag them.</td>
+    <td>Document the valid domain as unbounded and add it to the validation ruleset as an explicit
+        expectation rather than a violation.</td>
+    <td>Analytics</td>
+  </tr>
+  <tr>
+    <td>6</td>
+    <td><span class="badge skip">LOW</span></td>
+    <td>Accuracy</td>
+    <td>Two point anomalies: <code>clean.games.wind</code> = 71 mph (2016 wk13 NYG@PIT) and
+        <code>clean.players.weight</code> = 1 lb (Gerry Raymond, G). A third apparent outlier —
+        Desmond Watson at 449 lb — was verified as genuine.</td>
+    <td>Add min/max sanity bounds at ingest for weather and biometric fields. Neither value reaches the
+        modelling population; <code>wind</code> is not in the reduced feature set.</td>
+    <td>Data Eng</td>
+  </tr>
+  <tr>
+    <td>7</td>
+    <td><span class="badge skip">LOW</span></td>
+    <td>Timeliness</td>
+    <td>Last ingest run was 2026-08-08, 10 days before this audit. <code>clean.depth_charts</code> drives
+        the 2026 player universe and current-team resolution, and preseason depth charts move frequently
+        in August.</td>
+    <td>Re-run <code>ingest</code> before the season opener (2026-09-09) so the projection universe
+        reflects final roster cuts.</td>
+    <td>Analytics</td>
+  </tr>
+</table>
+
+<h2>Comparison to the 2026-08-08 Audit</h2>
+<p style="font-size:0.85rem">
+Since the previous audit the database gained 4 PFF tables (16,408 rows), 9 stat-specific models, and a
+92.9% reduction in the production feature set. Newly surfaced in this audit: the 100%-null PFF column
+(Finding 3), the <code>player_team_week</code> grain violation (Finding 4), and the orphan-id rate
+(Finding 2) — all consequences of newly ingested or newly exercised data paths. The team-abbreviation
+inconsistency (Finding 1) was discovered during modelling work earlier today and is recorded here for the
+first time in a formal audit. No previously-closed finding has regressed; the core fact and projection
+tables remain free of nulls, duplicates, and orphans.
+</p>
+
+<p style="font-size:0.75rem;color:#aaa;margin-top:32px">
+  Generated by the data-quality-audit skill against fantasy_football.duckdb on 2026-08-18.
+  Checks: null_counter.py · duplicate_finder.py · referential_integrity.py · value_range_validator.py ·
+  freshness_check.py, plus six custom cross-field consistency checks.
+</p>
+</body>
+</html>
